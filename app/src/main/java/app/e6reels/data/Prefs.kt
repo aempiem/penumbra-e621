@@ -75,6 +75,9 @@ class Prefs(private val context: Context) {
         val tagCounts = stringPreferencesKey("tag_counts")
         val forYouPinned = stringPreferencesKey("foryou_pinned")
         val forYouBlocked = stringPreferencesKey("foryou_blocked")
+        val e621User = stringPreferencesKey("e621_user")
+        val e621Key = stringPreferencesKey("e621_key")
+        val aliases = stringPreferencesKey("tag_aliases")
     }
 
     val settings: Flow<FeedSettings> = context.dataStore.data.map { p ->
@@ -147,6 +150,37 @@ class Prefs(private val context: Context) {
             it[K.forYouPinned] = adjust.include.joinToString(" ")
             it[K.forYouBlocked] = adjust.blocked.joinToString(" ")
         }
+    }
+
+    /** The e621 account the app signs in with; null = anonymous. Kept only on this phone, never in backups. */
+    val account: Flow<E621Account?> = context.dataStore.data.map { p ->
+        val user = p[K.e621User].orEmpty()
+        val key = p[K.e621Key].orEmpty()
+        if (user.isBlank() || key.isBlank()) null else E621Account(user, key)
+    }
+
+    suspend fun setAccount(account: E621Account?) {
+        context.dataStore.edit {
+            if (account == null) {
+                it.remove(K.e621User)
+                it.remove(K.e621Key)
+            } else {
+                it[K.e621User] = account.user
+                it[K.e621Key] = account.apiKey
+            }
+        }
+    }
+
+    /** Tag aliases already looked up: tag -> what e621 turns it into (the tag itself when it is no alias). */
+    val aliases: Flow<Map<String, String>> = context.dataStore.data.map { p ->
+        p[K.aliases].orEmpty().split(' ').mapNotNull { entry ->
+            val i = entry.indexOf('>')
+            if (i <= 0) null else entry.substring(0, i) to entry.substring(i + 1).ifEmpty { entry.substring(0, i) }
+        }.toMap()
+    }
+
+    suspend fun saveAliases(map: Map<String, String>) {
+        context.dataStore.edit { p -> p[K.aliases] = map.entries.joinToString(" ") { "${it.key}>${it.value}" } }
     }
 
     val profileName: Flow<String> = context.dataStore.data.map { it[K.name] ?: "Guest" }

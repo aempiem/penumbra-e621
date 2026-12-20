@@ -25,7 +25,14 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.e6reels.data.OfflineLimit
 import androidx.compose.material3.AlertDialog
@@ -68,60 +76,133 @@ import app.e6reels.MainViewModel
 import app.e6reels.data.Post
 import coil.compose.AsyncImage
 
+/**
+ * The profile, TikTok style: who you are and your numbers on top, then your posts in three tabs
+ * (likes, history) as one scrolling grid. The settings live behind the gear icon.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LikesScreen(vm: MainViewModel, onOpen: (List<Post>, Int) -> Unit) {
+fun ProfileScreen(vm: MainViewModel, onOpen: (List<Post>, Int) -> Unit) {
+    val name by vm.profileName.collectAsStateWithLifecycle()
     val likes by vm.likes.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    val posts = if (showHistory) history else likes
+    val lists by vm.lists.collectAsStateWithLifecycle()
+    val account by vm.account.collectAsStateWithLifecycle()
+    val topTags by vm.topTags.collectAsStateWithLifecycle()
+    // 0 = likes, 1 = history
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var editName by remember { mutableStateOf(false) }
+    val posts = if (section == 1) history else likes
 
-    Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
-        Segmented(
-            listOf("Likes · ${likes.size}", "History"),
-            if (showHistory) 1 else 0,
-            { showHistory = it == 1 },
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        if (posts.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    if (showHistory) Icons.Outlined.History else Icons.Filled.FavoriteBorder,
-                    null,
-                    tint = Color(0x55FFFFFF),
-                    modifier = Modifier.size(56.dp),
-                )
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(posts, key = { it.id }) { post ->
+    if (showSettings) {
+        SettingsScreen(vm, onBack = { showSettings = false })
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+            Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Box(
-                        Modifier
-                            .aspectRatio(0.75f)
-                            .clickable { onOpen(posts, posts.indexOf(post)) },
+                        Modifier.size(64.dp).clip(CircleShape).background(Accent).clickable { editName = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        AsyncImage(
-                            model = post.thumbUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
+                        Text(name.first().uppercase(), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    }
+                    Column(Modifier.weight(1f).clickable { editName = true }) {
+                        Text(name, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            account?.let { "${it.user} on e621" } ?: "Not signed in to e621",
+                            color = Color(0x99FFFFFF),
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                        if (post.isVideo) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = "Video",
-                                tint = Color.White,
-                                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(22.dp),
-                            )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Color.White)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Stat("${likes.size}", if (likes.size == 1) "like" else "likes")
+                    Stat("${lists.size}", if (lists.size == 1) "list" else "lists")
+                }
+                // worked out from the likes (nothing to save by hand); wraps onto lines instead of scrolling sideways
+                if (topTags.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Your tastes", color = Color(0xAAFFFFFF), style = MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 12.dp)) {
+                            topTags.forEach { tag ->
+                                SuggestionChip(onClick = { vm.addTag(tag) }, label = { Text(tag) })
+                            }
                         }
                     }
                 }
             }
         }
+        // edge to edge, like TikTok's profile tabs: an icon per tab and a line under the chosen one
+        item(span = { GridItemSpan(maxLineSpan) }, key = "tabs") {
+            ProfileTabs(section, onSelect = { section = it }, Modifier.padding(top = 12.dp, bottom = 2.dp))
+        }
+        if (posts.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (section == 1) Icons.Outlined.History else Icons.Filled.FavoriteBorder,
+                        null,
+                        tint = Color(0x55FFFFFF),
+                        modifier = Modifier.size(56.dp),
+                    )
+                }
+            }
+        }
+        itemsIndexed(posts, key = { _, post -> "$section-${post.id}" }) { i, post ->
+            Box(
+                Modifier
+                    .aspectRatio(0.75f)
+                    .clickable { onOpen(posts, i) },
+            ) {
+                AsyncImage(
+                    model = post.thumbUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (post.isVideo) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Video",
+                        tint = Color.White,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(22.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (editName) {
+        var text by remember { mutableStateOf(name) }
+        AlertDialog(
+            onDismissRequest = { editName = false },
+            title = { Text("Profile name") },
+            text = { OutlinedTextField(value = text, onValueChange = { text = it.take(24) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setName(text)
+                    editName = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { editName = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                ) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -152,6 +233,7 @@ fun LikesViewer(
             onNearEnd = {},
             landscape = landscape,
             onToggleLandscape = onToggleLandscape,
+            onOpenComments = vm::openComments,
         )
         if (!landscape) {
             IconButton(onClick = onClose, modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).size(40.dp)) {
@@ -161,19 +243,20 @@ fun LikesViewer(
     }
 }
 
+/** Everything that used to fill the profile: account, blocks, backups, storage and clean-up. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun ProfileScreen(vm: MainViewModel) {
-    val name by vm.profileName.collectAsStateWithLifecycle()
+private fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val likes by vm.likes.collectAsStateWithLifecycle()
-    val topTags by vm.topTags.collectAsStateWithLifecycle()
-    val lists by vm.lists.collectAsStateWithLifecycle()
     val offlineLimit by vm.offlineLimit.collectAsStateWithLifecycle()
     val offlineUsage by vm.offlineUsage.collectAsStateWithLifecycle()
     val seenCount by vm.seenCount.collectAsStateWithLifecycle()
     val blockedTags by vm.blockedTags.collectAsStateWithLifecycle()
+    val account by vm.account.collectAsStateWithLifecycle()
+    val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
 
-    var editName by remember { mutableStateOf(false) }
+    var signIn by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
     var confirmClear by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -192,36 +275,11 @@ fun ProfileScreen(vm: MainViewModel) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(
-                Modifier.size(64.dp).clip(CircleShape).background(Accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(name.first().uppercase(), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.padding(start = 0.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
-            Column(Modifier.weight(1f)) {
-                Text(name, color = Color.White, style = MaterialTheme.typography.titleLarge)
-            }
-            TextButton(
-                onClick = { editName = true },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-            ) { Text("Edit") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Stat("${likes.size}", if (likes.size == 1) "like" else "likes")
-            Stat("${lists.size}", if (lists.size == 1) "list" else "lists")
-        }
-
-        // One scrolling row per group, so a long list of tags never pushes the settings down the screen.
-        if (topTags.isNotEmpty()) {
-            Text("Your tastes", color = Color(0xAAFFFFFF), style = MaterialTheme.typography.bodySmall)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(topTags, key = { it }) { tag ->
-                    SuggestionChip(onClick = { vm.addTag(tag) }, label = { Text(tag) })
-                }
-            }
+            Text("Settings", color = Color.White, style = MaterialTheme.typography.titleLarge)
         }
 
         Text(
@@ -242,6 +300,37 @@ fun ProfileScreen(vm: MainViewModel) {
                     )
                 }
             }
+        }
+
+        Text("e621 account", color = Color(0xAAFFFFFF), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        val acc = account
+        if (acc == null) {
+            Text(
+                "Sign in to see every post, keep likes as e621 favorites and comment.",
+                color = Color(0x99FFFFFF),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(
+                onClick = { signIn = true },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+            ) { Text("Sign in to e621") }
+        } else {
+            Text("Signed in as ${acc.user}. New likes become e621 favorites.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = vm::syncFavorites,
+                    enabled = syncStatus == null,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) { Text("Sync favorites") }
+                OutlinedButton(
+                    onClick = vm::signOut,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) { Text("Sign out") }
+            }
+            syncStatus?.let { Text(it, color = Color(0x99FFFFFF), style = MaterialTheme.typography.labelMedium) }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,26 +380,7 @@ fun ProfileScreen(vm: MainViewModel) {
         }
     }
 
-    if (editName) {
-        var text by remember { mutableStateOf(name) }
-        AlertDialog(
-            onDismissRequest = { editName = false },
-            title = { Text("Profile name") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it.take(24) }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.setName(text)
-                    editName = false
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { editName = false },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                ) { Text("Cancel") }
-            },
-        )
-    }
+    if (signIn) SignInDialog(vm, onDismiss = { signIn = false })
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -328,6 +398,34 @@ fun ProfileScreen(vm: MainViewModel) {
                 ) { Text("Cancel") }
             },
         )
+    }
+}
+
+private val PROFILE_TABS = listOf(
+    Triple("Likes", Icons.Filled.FavoriteBorder, Icons.Filled.Favorite),
+    Triple("History", Icons.Outlined.History, Icons.Filled.History),
+)
+
+@Composable
+private fun ProfileTabs(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            PROFILE_TABS.forEachIndexed { i, (label, icon, iconOn) ->
+                val on = i == selected
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) })
+                        .padding(top = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(if (on) iconOn else icon, contentDescription = label, tint = if (on) Color.White else Color(0x80FFFFFF), modifier = Modifier.size(24.dp))
+                    Text(label, color = if (on) Color.White else Color(0x80FFFFFF), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) Color.White else Color.Transparent))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
     }
 }
 

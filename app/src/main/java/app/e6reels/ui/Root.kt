@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Button
@@ -96,6 +95,7 @@ private fun MainContent(vm: MainViewModel) {
     val topTags by vm.topTags.collectAsStateWithLifecycle()
     val forYouAdjust by vm.forYouAdjust.collectAsStateWithLifecycle()
     val forYouNow by vm.forYouNow.collectAsStateWithLifecycle()
+    val poolOpen by vm.pool.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // which bottom sheet is open: none / lists / list editor / filters
@@ -186,8 +186,7 @@ private fun MainContent(vm: MainViewModel) {
                         unselectedTextColor = Color(0x99FFFFFF),
                     )
                     NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.PlayCircle, "Feed") }, colors = colors)
-                    NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Favorite, "Likes") }, colors = colors)
-                    NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Person, "Profile") }, colors = colors)
+                    NavigationBarItem(tab != 0, { tab = 1 }, { Icon(Icons.Filled.Person, "Profile") }, colors = colors)
                 }
             },
         ) { inner ->
@@ -196,7 +195,7 @@ private fun MainContent(vm: MainViewModel) {
             Box(if (tab == 0) Modifier.padding(top = inner.calculateTopPadding()) else Modifier.padding(inner)) {
                 when (tab) {
                     0 -> FeedScreen(
-                        vm, feedPager, active = viewer == null,
+                        vm, feedPager, active = viewer == null && poolOpen == null,
                         landscape = landscape,
                         onToggleLandscape = { landscape = !landscape },
                         onControlsVisible = { videoControlsVisible = it },
@@ -206,11 +205,14 @@ private fun MainContent(vm: MainViewModel) {
                         onOpenSearch = { sheet = Sheet.Search },
                         onOpenFilters = { sheet = Sheet.Filters },
                     )
-                    1 -> LikesScreen(vm, onOpen = { list, i -> viewer = list to i })
-                    else -> ProfileScreen(vm)
+                    // likes and history are tabs of the profile
+                    else -> ProfileScreen(vm, onOpen = { list, i -> viewer = list to i })
                 }
             }
         }
+
+        // a comic or series, read sideways; its video pages open in the viewer above it
+        PoolReader(vm, onPlay = { list, i -> viewer = list to i })
 
         viewer?.let { (list, start) ->
             LikesViewer(
@@ -235,6 +237,8 @@ private fun MainContent(vm: MainViewModel) {
         )
     }
 
+    CommentsSheet(vm)
+
     when (val current = sheet) {
         Sheet.None -> Unit
         Sheet.Lists -> ListsSheet(
@@ -251,6 +255,7 @@ private fun MainContent(vm: MainViewModel) {
         )
         is Sheet.Editor -> ListEditor(
             initial = current.list,
+            tastes = if (current.list?.id == FOR_YOU_ID) topTags else emptyList(),
             suggest = vm::suggest,
             onSave = {
                 vm.saveList(it)

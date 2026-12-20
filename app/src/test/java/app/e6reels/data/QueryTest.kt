@@ -31,6 +31,19 @@ class QueryTest {
     }
 
     @Test
+    fun `global blocks apply to every list, within the 40-tag limit`() {
+        val s = FeedSettings(sort = Sort.NEWEST, minScore = 0)
+        val list = TagList(name = "x", include = listOf("wolf"), blocked = listOf("gore"))
+        assertEquals("wolf -gore -scat -type:swf", buildQuery(s, list, listOf("scat", "gore", "wolf")))
+
+        val many = (1..60).map { "t$it" }
+        val q = buildQuery(FeedSettings(), list, many).split(' ')
+        assertEquals(MAX_QUERY_TAGS, q.size)
+        assertEquals(listOf("wolf", "-gore", "-t1"), q.take(3))
+        assertEquals(listOf("score:>=50", "order:random", "-type:swf"), q.takeLast(3))
+    }
+
+    @Test
     fun `tags are normalised`() {
         assertEquals("wolf_girl" to false, normalizeTag("  Wolf Girl "))
         assertEquals("gore" to true, normalizeTag("-gore"))

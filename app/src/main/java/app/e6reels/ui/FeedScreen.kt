@@ -97,6 +97,8 @@ fun FeedScreen(
                 onRefresh = vm::refreshFeed,
                 onShown = vm::markSeen,
                 onDislike = vm::dislike,
+                onOpenComments = vm::openComments,
+                onOpenPool = { post, pool -> vm.openPool(pool, post) },
             )
         }
 

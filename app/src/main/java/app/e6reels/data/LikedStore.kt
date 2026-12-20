@@ -36,8 +36,45 @@ class LikedStore(context: Context, private val client: OkHttpClient) {
     /** Bumps whenever a file is added or removed, so lists that show local copies can refresh. */
     val version: StateFlow<Int> = _version.asStateFlow()
 
-    private fun mediaFile(id: Int): File? = dir.listFiles { f -> f.name.startsWith("$id.") }?.firstOrNull()
+    // What is on disk, read once and then kept up to date here: looking a post up used to list the whole folder,
+    // and the likes list looks up every liked post each time it changes (hundreds of folder listings).
+    private val media = HashMap<Int, File>()
+    private val thumbs = HashSet<Int>()
+    private var usage = 0L
+    private var indexed = false
+
+    @Synchronized
+    private fun index() {
+        if (indexed) return
+        dir.listFiles()?.forEach { f ->
+            when {
+                f.name.endsWith(".part") -> f.delete() // a download that was cut off
+                f.name.endsWith("_thumb.jpg") -> {
+                    f.name.substringBefore('_').toIntOrNull()?.let(thumbs::add)
+                    usage += f.length()
+                }
+                else -> {
+                    f.name.substringBefore('.').toIntOrNull()?.let { media[it] = f }
+                    usage += f.length()
+                }
+            }
+        }
+        indexed = true
+    }
+
+    @Synchronized
+    private fun mediaFile(id: Int): File? {
+        index()
+        return media[id]
+    }
+
     private fun thumbFile(id: Int) = File(dir, "${id}_thumb.jpg")
+
+    @Synchronized
+    private fun hasThumb(id: Int): Boolean {
+        index()
+        return id in thumbs
+    }
 
     fun has(id: Int): Boolean = mediaFile(id) != null
 
@@ -45,20 +82,32 @@ class LikedStore(context: Context, private val client: OkHttpClient) {
     fun resolve(post: Post): Post {
         val media = mediaFile(post.id) ?: return post
         val local = media.toURI().toString()
-        val thumb = thumbFile(post.id).takeIf { it.exists() }?.toURI()?.toString() ?: post.thumbUrl
+        val thumb = if (hasThumb(post.id)) thumbFile(post.id).toURI().toString() else post.thumbUrl
         return if (post.isVideo) post.copy(mediaUrl = local, thumbUrl = thumb)
         else post.copy(mediaUrl = local, posterUrl = local, thumbUrl = thumb)
     }
 
-    suspend fun usageBytes(): Long = withContext(Dispatchers.IO) { dir.listFiles()?.sumOf { it.length() } ?: 0L }
+    suspend fun usageBytes(): Long = withContext(Dispatchers.IO) {
+        synchronized(this@LikedStore) {
+            index()
+            usage
+        }
+    }
 
     /** Downloads a liked post's media and thumbnail. Returns false when it couldn't (offline, gone...). */
     suspend fun download(post: Post): Boolean = withContext(Dispatchers.IO) {
         if (post.mediaUrl.startsWith("file:")) return@withContext true
         try {
             val ext = post.mediaUrl.substringAfterLast('.', "bin").substringBefore('?').take(5)
-            fetch(post.thumbUrl, thumbFile(post.id))
-            fetch(post.mediaUrl, File(dir, "${post.id}.$ext"))
+            val thumb = thumbFile(post.id)
+            val file = File(dir, "${post.id}.$ext")
+            fetch(post.thumbUrl, thumb)
+            fetch(post.mediaUrl, file)
+            synchronized(this@LikedStore) {
+                index()
+                if (thumbs.add(post.id)) usage += thumb.length()
+                if (media.put(post.id, file) == null) usage += file.length()
+            }
             _version.value++
             true
         } catch (e: IOException) {
@@ -77,13 +126,22 @@ class LikedStore(context: Context, private val client: OkHttpClient) {
     }
 
     suspend fun delete(id: Int) = withContext(Dispatchers.IO) {
-        mediaFile(id)?.delete()
-        thumbFile(id).delete()
+        synchronized(this@LikedStore) {
+            index()
+            media.remove(id)?.let { usage -= it.length(); it.delete() }
+            if (thumbs.remove(id)) thumbFile(id).let { usage -= it.length(); it.delete() }
+        }
         _version.value++
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) {
-        dir.listFiles()?.forEach { it.delete() }
+        synchronized(this@LikedStore) {
+            dir.listFiles()?.forEach { it.delete() }
+            media.clear()
+            thumbs.clear()
+            usage = 0
+            indexed = true
+        }
         _version.value++
     }
 }

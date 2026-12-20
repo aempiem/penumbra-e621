@@ -226,6 +226,24 @@ interface DislikedDao {
     suspend fun clear()
 }
 
+/** "Watch later" was removed: its table goes with it. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS `later`")
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `later` (`id` INTEGER NOT NULL, `savedAt` INTEGER NOT NULL, " +
+                "`mediaUrl` TEXT NOT NULL, `posterUrl` TEXT NOT NULL, `thumbUrl` TEXT NOT NULL, `ext` TEXT NOT NULL, " +
+                "`width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `score` INTEGER NOT NULL, `rating` TEXT NOT NULL, " +
+                "`artists` TEXT NOT NULL, `keyTags` TEXT NOT NULL, `tags` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+    }
+}
+
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `seen` (`id` INTEGER NOT NULL, `seenAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
@@ -254,7 +272,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [LikedEntity::class, TagListEntity::class, SeenEntity::class, HistoryEntity::class, DislikedEntity::class],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDb : RoomDatabase() {

@@ -3,7 +3,6 @@ package app.e6reels.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.media3.common.MediaItem
@@ -59,13 +58,11 @@ private fun describePlaybackError(e: PlaybackException): String {
 class VideoPool(private val context: Context) {
     private val players = HashMap<Int, ExoPlayer>()
     private val listeners = HashMap<Int, Player.Listener>()
-    private val createdAt = HashMap<Int, Long>()
     private val handler = Handler(Looper.getMainLooper())
 
     /** Bumped whenever a player is added or removed, so composables that read [get] recompose. */
     val version = mutableIntStateOf(0)
     val buffering = mutableStateMapOf<Int, Boolean>()
-    val ready = mutableStateMapOf<Int, Boolean>()
     val errors = mutableStateMapOf<Int, String>()
 
     /** Players that have put a frame on screen: their page can drop the still behind the video. */
@@ -88,7 +85,6 @@ class VideoPool(private val context: Context) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering[id] = playbackState == Player.STATE_BUFFERING
-                ready[id] = playbackState == Player.STATE_READY
             }
 
 
@@ -106,7 +102,6 @@ class VideoPool(private val context: Context) {
         p.prepare()
         players[id] = p
         listeners[id] = l
-        createdAt[id] = SystemClock.uptimeMillis()
         version.intValue++
     }
 
@@ -117,9 +112,7 @@ class VideoPool(private val context: Context) {
         drop.forEach { id ->
             val p = players.remove(id) ?: return@forEach
             listeners.remove(id)?.let(p::removeListener)
-            createdAt.remove(id)
             buffering.remove(id)
-            ready.remove(id)
             errors.remove(id)
             rendered.remove(id)
             p.playWhenReady = false

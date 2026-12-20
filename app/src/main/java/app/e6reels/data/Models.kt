@@ -14,6 +14,8 @@ data class PostDto(
     val stats: StatsDto? = null,
     val tags: TagsDto? = null,
     val rating: String = "e",
+    /** Ids of the pools (comics, series) the post belongs to. */
+    val pools: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -54,7 +56,10 @@ data class VideoDto(
 data class VariantDto(val url: String? = null)
 
 @Serializable
-data class StatsDto(val score: ScoreDto? = null)
+data class StatsDto(
+    val score: ScoreDto? = null,
+    @SerialName("comment_count") val commentCount: Int = 0,
+)
 
 @Serializable
 data class ScoreDto(val total: Int = 0)
@@ -79,6 +84,38 @@ data class TagSuggestion(
     @SerialName("antecedent_name") val antecedent: String? = null,
 )
 
+@Serializable
+data class CommentDto(
+    val id: Int,
+    @SerialName("post_id") val postId: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("creator_name") val creatorName: String = "",
+    val body: String = "",
+    val score: Int = 0,
+    @SerialName("is_hidden") val isHidden: Boolean = false,
+    @SerialName("is_sticky") val isSticky: Boolean = false,
+)
+
+@Serializable
+data class PoolDto(
+    val id: Int,
+    val name: String = "",
+    val description: String = "",
+    @SerialName("post_ids") val postIds: List<Int> = emptyList(),
+)
+
+/** A pool ready to read: its pages in order (posts hidden by blocks or by e621 are left out). */
+data class Pool(val id: Int, val name: String, val posts: List<Post>, val hidden: Int)
+
+@Serializable
+data class TagCountDto(val name: String, @SerialName("post_count") val postCount: Int = 0)
+
+@Serializable
+data class TagAliasDto(
+    @SerialName("antecedent_name") val antecedent: String,
+    @SerialName("consequent_name") val consequent: String,
+)
+
 // ---- App model ----
 
 data class Post(
@@ -98,6 +135,10 @@ data class Post(
     val tags: List<String>,
     /** The full-size original on e621 (null for posts restored from the database). */
     val originalUrl: String? = null,
+    /** Pools (comics, series) the post is in; empty for posts restored from the database. */
+    val pools: List<Int> = emptyList(),
+    /** Null when unknown (posts restored from the database). */
+    val commentCount: Int? = null,
 ) {
     val isVideo: Boolean get() = ext == "webm" || ext == "mp4"
     val pageUrl: String get() = "https://e621.net/posts/$id"
@@ -164,5 +205,7 @@ fun PostDto.toPost(quality: VideoQuality = VideoQuality.P480): Post? {
         keyTags = key,
         tags = (key + t.general + t.meta + t.lore).distinct().take(MAX_TAGS),
         originalUrl = fileUrl,
+        pools = pools,
+        commentCount = stats?.commentCount ?: 0,
     )
 }

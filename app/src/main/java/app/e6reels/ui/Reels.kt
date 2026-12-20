@@ -41,10 +41,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.StayCurrentPortrait
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -141,6 +141,9 @@ fun ReelsPager(
     onShown: (Post) -> Unit = {},
     /** "Less like this"; null hides the button (e.g. in the likes viewer). */
     onDislike: ((Post) -> Unit)? = null,
+    onOpenComments: ((Post) -> Unit)? = null,
+    /** Opens one of the post's pools (comic, series); null hides the "Series" chip. */
+    onOpenPool: ((Post, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -247,7 +250,8 @@ fun ReelsPager(
 
     // Warm the image cache for what is coming. Only the bytes matter, so decode tiny (cheap) and keep it out of memory.
     // GIFs have no lighter sample and weigh megabytes, so the animation itself is fetched ahead too.
-    val upcoming = posts.drop(settled + 1).take(4)
+    // a view of the list, not a copy: drop() would copy every remaining post on each recomposition
+    val upcoming = if (settled + 1 < posts.size) posts.subList(settled + 1, minOf(posts.size, settled + 5)) else emptyList()
     LaunchedEffect(upcoming.map { it.id }) {
         val loader = context.imageLoader
         upcoming.forEachIndexed { i, p ->
@@ -255,7 +259,8 @@ fun ReelsPager(
                 ImageRequest.Builder(context).data(p.posterUrl)
                     .size(64, 64).memoryCachePolicy(CachePolicy.DISABLED).build(),
             )
-            if (p.ext == "gif" && i < 4) {
+            // a GIF can weigh tens of MB: fetch the animation only for the next two
+            if (p.ext == "gif" && i < 2) {
                 loader.enqueue(
                     ImageRequest.Builder(context).data(p.mediaUrl)
                         .size(64, 64).memoryCachePolicy(CachePolicy.DISABLED).build(),
@@ -265,7 +270,7 @@ fun ReelsPager(
     }
 
     LaunchedEffect(pagerState.currentPage, posts.size) {
-        if (posts.isNotEmpty() && pagerState.currentPage >= posts.size - 5) onNearEnd()
+        if (posts.isNotEmpty() && pagerState.currentPage >= posts.size - 10) onNearEnd()
     }
 
     Box(modifier.fillMaxSize()) {
@@ -286,12 +291,10 @@ fun ReelsPager(
             player = pool.get(post.id),
             videoDrawn = post.isVideo && pool.rendered[post.id] == true,
             paused = isCurrent && paused,
-            muted = muted,
             liked = post.id in likedIds,
             onTogglePause = { paused = !paused },
             onDoubleTap = { onLike(post) },
             onToggleLike = { onToggleLike(post) },
-            onToggleMute = { muted = !muted },
             controls = controls && isCurrent,
             onControlsChange = {
                 controls = it
@@ -307,6 +310,8 @@ fun ReelsPager(
             landscape = landscape,
             onToggleLandscape = onToggleLandscape,
             onOpenDetails = { onOpenDetails(post) },
+            onOpenComments = onOpenComments?.let { { it(post) } },
+            onOpenPool = onOpenPool?.takeIf { post.pools.isNotEmpty() }?.let { { it(post, post.pools.first()) } },
             onDislike = onDislike?.let { dislike ->
                 {
                     dislike(post)
@@ -378,12 +383,10 @@ private fun ReelPage(
     player: ExoPlayer?,
     videoDrawn: Boolean,
     paused: Boolean,
-    muted: Boolean,
     liked: Boolean,
     onTogglePause: () -> Unit,
     onDoubleTap: () -> Unit,
     onToggleLike: () -> Unit,
-    onToggleMute: () -> Unit,
     controls: Boolean,
     onControlsChange: (Boolean) -> Unit,
     onScrub: (Long?) -> Unit,
@@ -396,6 +399,8 @@ private fun ReelPage(
     landscape: Boolean,
     onToggleLandscape: () -> Unit,
     onOpenDetails: () -> Unit,
+    onOpenComments: (() -> Unit)?,
+    onOpenPool: (() -> Unit)?,
     onDislike: (() -> Unit)?,
 ) {
     var heart by remember { mutableStateOf(false) }
@@ -540,10 +545,28 @@ private fun ReelPage(
 
         // Caption, Instagram style: who made it and a "more" that opens the description (all the tags).
         // The row is 48 dp tall with the text at the bottom, so the touch area grows upward.
-        Row(
+        Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 16.dp, end = 72.dp, bottom = 2.dp)
+                .padding(start = 16.dp, end = 72.dp, bottom = 2.dp),
+        ) {
+        if (onOpenPool != null) {
+            // part of a comic or series: open it to read the pages in order
+            Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onOpenPool), contentAlignment = Alignment.CenterStart) {
+                Row(
+                    Modifier
+                        .background(Color(0x55000000), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Outlined.AutoStories, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text("Series", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        Row(
+            Modifier
                 .heightIn(min = 48.dp)
                 .clickable(onClick = onOpenDetails),
             verticalAlignment = Alignment.Bottom,
@@ -567,6 +590,7 @@ private fun ReelPage(
                 maxLines = 1,
             )
         }
+        }
 
         Column(
             Modifier
@@ -582,11 +606,12 @@ private fun ReelPage(
                 label = post.score.toString(),
                 onClick = onToggleLike,
             )
-            if (post.isVideo) {
+            if (onOpenComments != null) {
                 ActionButton(
-                    icon = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                    description = if (muted) "Unmute" else "Mute",
-                    onClick = onToggleMute,
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    description = "Comments",
+                    label = post.commentCount?.takeIf { it > 0 }?.toString(),
+                    onClick = onOpenComments,
                 )
             }
             if (onDislike != null) {

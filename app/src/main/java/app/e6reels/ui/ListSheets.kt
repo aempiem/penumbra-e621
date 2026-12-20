@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -154,6 +155,8 @@ private fun ListRow(name: String, subtitle: String, selected: Boolean, onClick: 
 @Composable
 fun ListEditor(
     initial: TagList?,
+    /** For "For you": the user's tastes, offered as chips to always include. */
+    tastes: List<String> = emptyList(),
     suggest: suspend (String) -> List<TagSuggestion>,
     onSave: (TagList) -> Unit,
     onDelete: (Long) -> Unit,
@@ -232,6 +235,29 @@ fun ListEditor(
                         placeholder = { Text("List name") },
                     )
                     Segmented(listOf("Any of them", "All together"), if (any) 0 else 1, { any = it == 0 })
+                    HorizontalDivider(color = Color(0x22FFFFFF))
+                }
+
+                if (isForYou && tastes.isNotEmpty()) {
+                    Text("Your tastes · tap to always include", color = Color(0xAAFFFFFF), style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tastes.forEach { tag ->
+                            val on = tag in include
+                            FilterChip(
+                                selected = on,
+                                onClick = {
+                                    if (on) {
+                                        include = include - tag
+                                    } else {
+                                        include = (include + tag).distinct()
+                                        blocked = blocked - tag
+                                    }
+                                },
+                                label = { Text(tag) },
+                                leadingIcon = if (on) { { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) } } else null,
+                            )
+                        }
+                    }
                     HorizontalDivider(color = Color(0x22FFFFFF))
                 }
 
